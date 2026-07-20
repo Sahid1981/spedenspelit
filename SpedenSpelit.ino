@@ -1,204 +1,304 @@
 #include <SoftwareWire.h>
-#include "SpedenSpelit.h"
+#include "leds.h"
 #include "buttons.h"
 #include "display.h"
-#include "leds.h"
+#include "SpedenSpelit.h"
+#include <EEPROM.h>
 
-// Use these 2 volatile variables for communicating between
-// loop() function and interrupt handlers
-volatile int buttonNumber = -1;
-volatile bool newTimerInterrupt = false;  // timer händlääjä
-const int maxButtons = 4; // Napit 0-3
-const int maxSequenceLength = 100; // maxi määrä tallennettuja led lukuja
-byte sequence[maxSequenceLength]; // random ledien tallentaja
-int sequenceLength = 0;  // kuinka monta lediä on arvottu
-int playerIndex = 0;     // index of player's current input
-int correctPresses = 0;  // oikeiden painallusten määrä eli score
+
+
+
+
+unsigned long lastButtonPressTime = 0;
+volatile int buttonNumber = -1;         
+volatile bool newTimerInterrupt = false; 
+volatile int timerInterruptCount = 0;    
+const int maxButtons = 4;
+const byte BUFFER_SIZE = 40;       // kuinka paljon pelaaja saa olla jäljessä
+byte ledBuffer[BUFFER_SIZE];       // pieni kiertopuskuri odottaville LEDeille
+byte writeIndex = 0;               // mihin seuraava arvottu ledi kirjoitetaan
+byte readIndex = 0;                // mitä pelaajan pitää seuraavaksi painaa
+byte pendingCount = 0;             // kuinka monta lediä odottaa vielä oikeaa painallusta
+bool awaitingInput = false;
+int correctPresses = 0;
 bool gameRunning = false;
-int timerInterruptCount = 0;
-float timerFrequency = 1.0;
+const uint16_t BASE_OCR1A = 15624;     
 
-void setup()
+
+
+
+
+
+void setup() 
 {
-  /*
-    Initialize here all modules
-  */
-   initializeTimer();
-  initializeDisplay();  
-  initButtonsAndButtonInterrupts();  
-  initializeLeds();     
-
-  sei();           
-
-  //lcdlle viesti pelin aloituksesta
-  textOnLcd("Press 4 to start");
-
-  //alustaa random seedin
-  randomSeed(analogRead(0));
+  Serial.begin(9600);
+  cli(); 
+  initializeDisplay();
+  initButtonsAndButtonInterrupts();
+  initializeLeds();
+  initializeTimer();
+  randomSeed(analogRead(A0));
+  sei(); 
+  initEEPROM(); //jos EEPROM on tyhja alusta top scoret
+  showOnSevenSegment(100);
+  delay(3000);
+  textOnLcd("<-Press to start");
 }
 
-void loop()
+
+void loop() 
 {
-
-  if(buttonNumber >= 0)
-  {
-    int btn = buttonNumber; // copy volatile variable
-    buttonNumber = -1;      // reset flag
-
-    if(btn == 4) // Pelin aloitus nappi
-    {
-      if(!gameRunning)
-      {
-        startTheGame();
-      }
-    }
-    else if(gameRunning && btn >= 0 && btn < maxButtons)
-    {
-      checkGame(btn);
-    }
-  }
-
-  if(newTimerInterrupt)
-  {
-    newTimerInterrupt = false;
-
-    if(gameRunning)
-    {
-      // Generate new random LED and add to sequence
-      if(sequenceLength < maxSequenceLength)
-      {
-        byte newLed = random(maxButtons);  // random number between 0 and 3
-        sequence[sequenceLength] = newLed;
-        sequenceLength++;
-
-        playerIndex = 0; // reset player input index
-
-        clearAllLeds();   // turn all leds off before lighting new one
-        setLed(newLed); // light the new LED
-      }
-    }
-  }
-}
-
-void initializeTimer(void)
-{
-	// see requirements for the function from SpedenSpelit.h
-   cli(); // Disable global interrupts during setup
-
-  TCCR1A = 0;  // normal mode
-  TCCR1B = 0;
-
-  // Set CTC mode: WGM12 = 1
-  TCCR1B |= (1 << WGM12);
-
-  // Prescaler = 1024
-  TCCR1B |= (1 << CS12) | (1 << CS10);
-
-  OCR1A = 15624; // (16,000,000 / (1024 * 1)) - 1 = 15624
-
-  TIMSK1 |= (1 << OCIE1A); // Enable Timer1 Compare A interrupt
-
-  sei(); // Enable global interrupts
-}
-ISR(TIMER1_COMPA_vect)
-{
-  timerInterruptCount++;
-
-  if(timerInterruptCount >= 10)
-  {
-    // nostaa interruptien nopeutta 10%:lla
-    timerInterruptCount = 0;
     
+    if (buttonNumber >= 0) 
+    {
+      lastButtonPressTime = millis();
+      int btn = buttonNumber;
+        buttonNumber = -1;
 
-    int newOCR = (int)(OCR1A * 0.9);
+        // Aloitusnäppäin
+        if (btn == 99) 
+        {  
+          if (!gameRunning) 
+          {
+            startTheGame();
+          }
+        }
+        // Scoreboard-näppäin pelin ulkopuolella
+        else if (btn ==scoreButton && !gameRunning)
+        {
+            showScoreBoard();
+        }
+       
+        // Idleanimaatio 1 pelin ulkopuolella
+        else if (btn == 0 && !gameRunning)
+        {
+          show1();
+        }
+        // Idleanimaatio 2 pelin ulkopuolella
+        else if (btn == 1 && !gameRunning)
+        {
+          int repetitions = random(2,6);
+          show2(repetitions);
+        }
+        // Peli­näppäimet pelin aikana
+        else if (gameRunning && btn >= 0 && btn < maxButtons) 
+        {
+          checkGame(btn);
+        }
+    }
 
-    OCR1A = newOCR; 
+    // Uuden LEDin arvonta ajastimen mukaan (jos puskurissa on tilaa)
+    if (newTimerInterrupt)
+    {
+        newTimerInterrupt = false;
+
+        if (gameRunning && pendingCount < BUFFER_SIZE)
+        {
+        byte previousLed = ledBuffer[(writeIndex + BUFFER_SIZE - 1) % BUFFER_SIZE];
+        byte newLed;
+        do {
+            newLed = random(maxButtons);
+        } while (newLed == previousLed);
+
+        ledBuffer[writeIndex] = newLed;
+        writeIndex = (writeIndex + 1) % BUFFER_SIZE;
+        pendingCount++;
+        clearAllLeds();
+        setLed(newLed);
+        awaitingInput = true;
+        }
+    }
+    
+  if (!gameRunning && (millis() - lastButtonPressTime > 60000)) 
+  { 
+    enterSleepMode(); 
+    lastButtonPressTime = millis(); 
   }
-  newTimerInterrupt = true;
-  /*
-  Communicate to loop() that it's time to make new random number.
-  Increase timer interrupt rate after 10 interrupts.
-  */
+
 }
 
-
-void checkGame(byte nbrOfButtonPush)
+//tarkista pelaajan painallus
+void checkGame(byte btnPressed) 
 {
-  if(nbrOfButtonPush == sequence[playerIndex])
-  {
-    playerIndex++;
-    correctPresses++;
-
-    showNumber(correctPresses); // näyttää lukeman näytöllä
-
-    if(playerIndex >= sequenceLength)
+    if (!awaitingInput) return;
+    if (btnPressed == ledBuffer[readIndex])
     {
-      // Player finished current sequence correctly
-      // Wait for next timer interrupt to add next LED
+      readIndex = (readIndex + 1) % BUFFER_SIZE;
+      pendingCount--;
+      correctPresses ++;
+      showNumber(correctPresses);
+
+
+        if (pendingCount == 0) {
+            awaitingInput = false; // Odota seuraavaa arvontaa
+        }
+
+    } 
+    else 
+    {
+        //Peli ohi eli GAME OVER
+      
+      gameRunning = false;
+      awaitingInput = false;
+      soundGameOver();
       clearAllLeds();
-    }
-  }
-  else
-  {
-    // väärän napin painalluksen jälkeen peli on ohi
-    gameRunning = false;
-    
+      textOnLcd("Game Over");
+      delay(1000);
+      showNumber(correctPresses); // Näytä pelaajan pisteet
+      
+      updateScoreBoard((uint16_t)correctPresses); // Tallenna score
 
-    clearAllLeds();
+    delay(2000); 
 
-    // lopputulos tulee näytölle näkyviin
-    textOnLcd("Game Over");
-    showNumber(correctPresses);
-
-    // resetoi arvot nollaan seuraavalle pelaajalle
-    sequenceLength = 0;
-    playerIndex = 0;
+    // Resetoi peli
+    writeIndex = 0;
+    readIndex = 0;
+    pendingCount = 0;
     correctPresses = 0;
-
-    // resetoi timersin takas 1hz:iin
-    
     timerInterruptCount = 0;
-    OCR1A = 15624;
-
-    //ottaa timer interruptit pois käytöstä
+    OCR1A = BASE_OCR1A;
     TIMSK1 &= ~(1 << OCIE1A);
+
+    textOnLcd("<-press to start");
   }
 }
 
 
+// Aloita peli 
+void startTheGame() 
+{
+
+
+  soundStartGame();
+  delay(1000);
+
+  initializeGame();
+
+  noInterrupts();              //testi
+  newTimerInterrupt = false;   
+  timerInterruptCount = 0;
+  OCR1A = BASE_OCR1A;        
+  TCNT1 = 0;                   
+  TIFR1 |= (1 << OCF1A);       
+  TIMSK1 |= (1 << OCIE1A);     
+  interrupts();
+
+}
+
+//pelin arvojen alustus
 void initializeGame()
 {
-	{
-  // nollaa kaikki arvot pelin aloittamista varten
-  sequenceLength = 0;
-  playerIndex = 0;
+  writeIndex = 0;
+  readIndex = 0;
+  pendingCount = 0;
   correctPresses = 0;
-  timerInterruptCount = 0;
-  
-
-  // tyhjentää ledit ja näytön peliä varten
-  clearAllLeds();
-  //display_clear();
-
-  // pistää timer interruptit toimntaan
-  TIMSK1 |= (1 << OCIE1A);
-}
-}
-
-void startTheGame()
-{
-  initializeGame();
   gameRunning = true;
-
-  // arpoo ekan ledin 
+  awaitingInput = true;
   byte firstLed = random(maxButtons);
-  sequence[0] = firstLed;
-  sequenceLength = 1;
-  playerIndex = 0;
-
+  ledBuffer[0] = firstLed;
+  writeIndex = 1;
+  pendingCount = 1;
   clearAllLeds();
   setLed(firstLed);
-
-  showNumber(0); //alottaa pisteeen näytöllä nollasta
+  showNumber(0);
 }
 
+// Ajastimen asetukset
+void initializeTimer() 
+{
+  TCCR1A = 0;  
+  TCCR1B = 0;
+  TCCR1B |= (1 << WGM12);             
+  TCCR1B |= (1 << CS12) | (1 << CS10); 
+  OCR1A = BASE_OCR1A;
+  TIMSK1 |= (1 << OCIE1A);            
+}
+
+
+// Ajastimen keskeytys
+ISR(TIMER1_COMPA_vect) 
+{
+  timerInterruptCount++;
+  if (timerInterruptCount >= 10) 
+  {
+    timerInterruptCount = 0;
+    uint32_t newOCR = (uint32_t)OCR1A * 9u / 10u;   
+    OCR1A = (uint16_t)newOCR;
+  }
+  newTimerInterrupt = true; 
+}
+
+// Lue top 3 EEPROM:ista
+void readHighScores(uint16_t scores[maxHighScores]) {
+  for (int i = 0; i < maxHighScores; i++) {
+    int addr = i * 2;
+    scores[i] = EEPROM.read(addr) | (EEPROM.read(addr + 1) << 8);
+  }
+}
+
+// Kirjoita top 3 EEPROM:iin
+void writeHighScores(uint16_t scores[maxHighScores]) {
+  for (int i = 0; i < maxHighScores; i++) {
+    int addr = i * 2;
+    EEPROM.write(addr, scores[i] & 0xFF);
+    EEPROM.write(addr + 1, (scores[i] >> 8) & 0xFF);
+  }
+}
+
+// Päivitä top 3 jos uusi pistemäärä mahtuu joukkoon
+void updateScoreBoard(uint16_t newScore) {
+  uint16_t scores[maxHighScores];
+  readHighScores(scores);
+
+  for (int i = 0; i < maxHighScores; i++) {
+    if (newScore > scores[i]) {
+      soundHighScore();
+      // Siirrä pienempiä alaspäin
+      for (int j = maxHighScores - 1; j > i; j--) {
+        scores[j] = scores[j - 1];
+      }
+      scores[i] = newScore;
+      break;
+    }
+  }
+
+  writeHighScores(scores);
+}
+
+// Näytä scoreboard LCD:ssä
+void showScoreBoard() {
+  uint16_t scores[maxHighScores];
+  readHighScores(scores);
+  showScoreBoard(scores);
+ 
+  delay(4000);
+
+  // Palaa alkuvalikkoon
+  textOnLcd("<-Press to start");
+}
+
+void initEEPROM()
+{
+  uint16_t scores[maxHighScores];
+  bool needsInit = false;
+
+  for( int i = 0; i <maxHighScores; i++)
+  {
+    int addr = i * 2;
+    uint16_t val = EEPROM.read(addr) | (EEPROM.read(addr+1) << 8);
+    if (val == 0xFFFF)
+    {
+      needsInit = true; // EEPROM default
+      break;
+    }
+  }
+  
+  if (needsInit)
+  {
+    for(int i = 0; i < maxHighScores; i++)
+    {
+      scores[i] = 0;
+    }
+    writeHighScores(scores);
+  }
+}

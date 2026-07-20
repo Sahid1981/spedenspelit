@@ -1,6 +1,8 @@
 #ifndef DISPLAY_H
 #define DISPLAY_H
-#include <arduino.h>
+#include <Arduino.h>
+#include <avr/sleep.h>
+#include <avr/power.h>
 
 
 
@@ -51,13 +53,13 @@ void writeHighAndLowNumber(uint8_t tens,uint8_t ones);
 /*
   showonsegsegment displays any number between 0 and 99 on two adjacent 7-segment displays.
 */
-void showOnSevenSegment(uint8_t numero);
+void showOnSevenSegment(uint16_t numero);
 
 
 /*
 showOnLcd displays any number on lcd screen
 */
-void showOnLcd(uint8_t numero);
+void showOnLcd(uint16_t numero);
 /*
 textOnLcd lets you input any text on the lcd screen.uint8_t
 if it is too long the text will start to roll on the screen
@@ -68,11 +70,23 @@ void textOnLcd(String text); //beta
 /*
  showNumber shows any number between 0-99 on both displays
 */
-void showNumber(uint8_t numero);
+void showNumber(uint16_t numero);
 
 /*
  Prints top scores to lcd.
 */
-void topScore(int eka, int toka, int kolmas);
+void showScoreBoard(uint16_t scores[3]);
+/*Puts lcd to powersave mode*/
+
+void lcdPowerSave(bool enable);
+/* turn of 7segments*/
+void sevenSegmentPowerSave(bool enable);
+
+/*puts arduino and lcd tp powersave mode*/
+void enterSleepMode();
+// Tyhjä ISR, mutta pakollinen herätykseen
+void wakeUp();
+
+
 
 #endif

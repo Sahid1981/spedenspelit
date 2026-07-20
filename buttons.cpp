@@ -1,22 +1,21 @@
 #include "buttons.h"
 
-// Nämä muuttujat on jo määritelty SpedenSpelit.ino:ssa
+// Tämä muuttuja on jo määritelty SpedenSpelit.ino:ssa
 extern volatile int buttonNumber;     // kertoo mikä nappi painettiin
-extern volatile bool newTimerInterrupt;
 
-// Jokaiselle napille oma viimeinen painallusaika (debounce), tämä on uutta 15.9.
+// Jokaiselle napille oma viimeinen painallusaika (debounce)
 volatile unsigned long lastPressTime[7] = {0};
-const unsigned long debounceDelay = 50; // ms
+const unsigned long debounceDelay = 200; // ms
 
-void initButtonsAndButtonInterrupts(void)
-{
-  // Alustetaan pinnit input pullup -moodiin
+void initButtonsAndButtonInterrupts(void) {
+  // Alustetaan pelinapit (D2-D5)
   for (byte pin = firstPin; pin <= lastPin; pin++) {
     pinMode(pin, INPUT_PULLUP);
   }
+  // Start-nappi (D6)
   pinMode(startPin, INPUT_PULLUP);
 
-  // Ota käyttöön Pin Change keskeytykset D-bussille (pinnit 0-7)
+  // Ota käyttöön Pin Change keskeytykset D-bussille (pinnit 0–7)
   PCICR  |= (1 << PCIE2);   // Enable PCINT for D-bus
   PCMSK2 |= (1 << PCINT18); // Pin 2
   PCMSK2 |= (1 << PCINT19); // Pin 3
@@ -28,13 +27,12 @@ void initButtonsAndButtonInterrupts(void)
 ISR(PCINT2_vect) {
   unsigned long now = millis();
 
-  // Tarkistetaan pelinapit
+  // Tarkistetaan pelinapit (D2-D5)
   for (byte pin = firstPin; pin <= lastPin; pin++) {
-    if (digitalRead(pin) == LOW) {
-      if (now - lastPressTime[pin] > debounceDelay) {
+    if (digitalRead(pin) == LOW) { // nappi painettu
+      if (now - lastPressTime[pin] > debounceDelay) { // debounce
         lastPressTime[pin] = now;
         buttonNumber = pin - firstPin; // esim. pin 2 -> button 0
-        newTimerInterrupt = true;
         Serial.print("Nappia ");
         Serial.print(pin);
         Serial.println(" painettu");
@@ -42,12 +40,11 @@ ISR(PCINT2_vect) {
     }
   }
 
-  // Tarkistetaan start-nappi
+  // Tarkistetaan start-nappi (D6)
   if (digitalRead(startPin) == LOW) {
     if (now - lastPressTime[startPin] > debounceDelay) {
       lastPressTime[startPin] = now;
       buttonNumber = 99; // erikoisarvo startille
-      newTimerInterrupt = true;
       Serial.println("Aloitusnappia painettu");
     }
   }

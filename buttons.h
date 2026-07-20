@@ -1,12 +1,13 @@
 #ifndef BUTTONS_H
 #define BUTTONS_H
-#include <arduino.h>
+
+#include <Arduino.h>
 #include <avr/io.h>
 #include <avr/interrupt.h>
 
-const byte firstPin = 2;  // First game button pin
-const byte lastPin  = 5;  // Last game button pin
-const byte startPin = 6;  // Start button pin
+const byte firstPin = 2; // ensimmäinen nappi
+const byte lastPin = 5; // viimeinen nappi (pelinappulat 2–5)
+const byte startPin = 6; // start-nappi
 
 /* 
   initButtonsAndButtonInterrupts subroutine is called from Setup() function
@@ -18,7 +19,7 @@ const byte startPin = 6;  // Start button pin
 */
 void initButtonsAndButtonInterrupts(void);
 
-/* Introduce PCINT2_vect Interrupt Service Routine, tämä kommentoitu piiloon ainakin väliaikaisesti, koska tämä on buttons.cpp:ssä
-ISR(PCINT2_vect); */
+// ISR määritellään .cpp:ssä
+ISR(PCINT2_vect);
 
 #endif

@@ -1,10 +1,13 @@
 #ifndef SPEDENSPELIT_H
 #define SPEDENSPELIT_H
-#include <arduino.h>
+#include <Arduino.h>
 #include <avr/io.h>
 #include <avr/interrupt.h>
-//#include <SoftwareWire.h>
 
+
+const int maxHighScores = 3;  // Tallennetaan 3 parasta scorea EEPROMiin
+
+const int scoreButton =3; // Peli­näppäin 3 toimii scoreboard-näppäimenä pelin ulkopuolella
 /*
   initializeTimer() subroutine intializes Arduino Timer1 module to
   give interrupts at rate 1Hz
@@ -44,5 +47,23 @@ void checkGame(byte);
 */
 void startTheGame(void);
 
+
+/* 
+will save 3 of the highest scores
+updates scores when previous score is beating
+can be opened and viewed before and after starting the game
+*/
+
+void readScoreBoard(int scores[]);
+
+void writeScoreBoard(int scores[]);
+
+void updateScoreBoard(int newScore);
+
+void showScoreBoard();
+
+void updateScoreBoard(uint16_t newScore);
+
+void initEEPROM();
 
 #endif

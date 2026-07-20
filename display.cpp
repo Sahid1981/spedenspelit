@@ -8,11 +8,12 @@ hd44780_I2Cexp lcd; //luodaan näyttö olio
 
 //määritellään pinnit
 
-int nollaus = 9;        //srclr
-int siirtoKello = 10;   //srcclk
+int nollaus = 13;        //srclr
+int siirtoKello = 12;   //srcclk
 int lukitusKello = 11;  //rclk
-int ulos = 12;          //oe
-int sarjaTulo = 13;     //ser
+int ulos = 10;          //oe
+int sarjaTulo = 9;     //ser
+const int wakeUpPin = 6; //hetätykseen
 
 //määritellään mitkä ledit minkäkin numeron kohdalla pitää sytyttää
 uint8_t numerot[] = {
@@ -46,7 +47,7 @@ digitalWrite(sarjaTulo, LOW);
 Wire.begin();
 lcd.begin(16, 2);
 lcd.print("SPEDEN SPELIT V2.0!!");
-delay(100);
+delay(1000);
 
 //alustetaan lcd näyttö
 
@@ -75,17 +76,17 @@ void writeHighAndLowNumber(uint8_t kymmenet,uint8_t ykkoset)
   writeByte(numerot[ykkoset], true);
 }
 
-void showOnSevenSegment(uint8_t numero)
+void showOnSevenSegment(uint16_t numero)
 
 {
-  int kymmenet = numero / 10;
-  int ykkoset = numero % 10;
+  uint8_t kymmenet = (numero / 10) % 10;
+  uint8_t ykkoset = numero % 10;
   writeHighAndLowNumber(kymmenet, ykkoset);
 }
 
-void showOnLcd(uint8_t numero)
+void showOnLcd(uint16_t numero)
 {
- 
+  lcd.clear();
   lcd.setCursor(0,0);
   lcd.print("tulos:");
   lcd.setCursor(0,1);
@@ -94,25 +95,26 @@ void showOnLcd(uint8_t numero)
 }
 
 
-void showNumber(uint8_t numero)
+void showNumber(uint16_t numero)
 {
   showOnSevenSegment(numero);
   showOnLcd(numero);
 
 }
 
-void topScore(int eka, int toka, int kolmas)
-{
+void showScoreBoard(uint16_t scores[3]) 
+{ 
+  writeHighAndLowNumber(0,0);
   lcd.clear();
   lcd.setCursor(5,0);
-  lcd.print("1.  ");
-  lcd.print(eka);
+  lcd.print("1#");
+  lcd.print(scores[0]);
   lcd.setCursor(1,1);
-  lcd.print("2.  ");
-  lcd.print(toka);
+  lcd.print("2#");
+  lcd.print(scores[1]);
   lcd.setCursor(9,1);
-  lcd.print("3.  ");
-  lcd.print(kolmas);
+  lcd.print("3#");
+  lcd.print(scores[2]);
 
 }
 void textOnLcd(String teksti)
@@ -120,7 +122,9 @@ void textOnLcd(String teksti)
   int lcdLeveys=16;
   
   int tekstiPituus = teksti.length();
-  for (int i = 0; i < tekstiPituus; i++) 
+  if (tekstiPituus > 16)
+  {
+  for (int i = 0; i <= tekstiPituus; i++) 
   {
     lcd.setCursor(0,0);
     String nayttoTeksti = teksti.substring(i);
@@ -131,5 +135,60 @@ void textOnLcd(String teksti)
     lcd.print(nayttoTeksti);
     delay(300);
   }
+  }
+  else
+  {
+  lcd.clear();
+  lcd.setCursor(0,0);
+  lcd.print(teksti);
+  }
 
 }
+
+void lcdPowerSave(bool enable) 
+{
+  if (enable) {
+    lcd.noBacklight();
+    lcd.clear();
+  } else {
+    lcd.backlight();
+    lcd.setCursor(0, 0);
+    lcd.print("SPEDEN SPELIT V2.0");
+  }
+}
+
+void sevenSegmentPowerSave(bool enable) {
+  if (enable) {
+    digitalWrite(ulos, HIGH);     
+    digitalWrite(nollaus, LOW);   
+    delay(1);
+    digitalWrite(nollaus, HIGH);  
+  } else {
+    digitalWrite(ulos, LOW);      
+  }
+}
+
+
+void enterSleepMode() 
+{
+  lcdPowerSave(true);
+  sevenSegmentPowerSave(true); 
+  pinMode(wakeUpPin, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(wakeUpPin), wakeUp, FALLING);
+
+  set_sleep_mode(SLEEP_MODE_PWR_DOWN);
+  sleep_enable();
+  sleep_cpu();
+
+  sleep_disable();
+  detachInterrupt(digitalPinToInterrupt(wakeUpPin));
+  lcdPowerSave(false);
+  sevenSegmentPowerSave(false);
+}
+
+void wakeUp() 
+{
+
+}
+
+

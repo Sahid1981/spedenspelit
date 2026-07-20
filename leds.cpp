@@ -106,6 +106,7 @@ void show1()
     laskuri += 1;
     delay(500);
   }
+  clearAllLeds();
 }
 
 void show2(int rounds)
